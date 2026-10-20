@@ -1236,6 +1236,7 @@ impl Workspace {
             Focus::Structure(grid) => grid.focus_handle(cx).focus(window, cx),
             Focus::Diagram(handle) | Focus::Users(handle) => handle.focus(window, cx),
             Focus::Buffer(editor) => editor.focus_handle(cx).focus(window, cx),
+            Focus::Field(input) => input.focus_handle(cx).focus(window, cx),
             Focus::Window => return,
         }
         // A hand-back asked for earlier would take the keyboard straight back.

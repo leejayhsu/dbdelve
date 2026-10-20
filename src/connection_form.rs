@@ -44,6 +44,9 @@ pub(crate) struct ConnectionForm {
     /// profile is connecting, and it pushes into that profile's live grids,
     /// which a profile still being typed into does not have.
     pub(crate) mode: Mode,
+    /// `Profile::safe_updates`. Unlike the mode, editable after creation: it
+    /// only ever adds a question, so nothing live has to be told it changed.
+    pub(crate) safe_updates: bool,
     /// SQLite's entire connection. No host, no credentials, no transport.
     pub(crate) path: Entity<InputState>,
     /// A plugin's DSN or connection string, stored as typed.
@@ -618,6 +621,7 @@ impl ConnectionForm {
             name,
             color: None,
             mode: starting_mode(None),
+            safe_updates: false,
             path,
             connection,
             host,
@@ -728,6 +732,7 @@ impl ConnectionForm {
                 cx,
             );
         });
+        form.safe_updates = profile.safe_updates;
         // No `form.mode` here: the mode dropdown draws only on a fresh form and
         // `save_profile` has no mode to take, so copying it in was a write
         // nothing ever read. The titlebar picker is where an existing
@@ -802,6 +807,7 @@ impl ConnectionForm {
         form.mode = starting_mode(Some(profile.mode));
         form.shortcuts = profile.shortcuts.duplicated();
         form.folds = profile.folds.clone();
+        form.safe_updates = profile.safe_updates;
         form.name.update(cx, |input, cx| {
             input.set_value(name, window, cx);
         });

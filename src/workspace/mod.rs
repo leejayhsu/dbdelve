@@ -1932,11 +1932,30 @@ impl Render for Workspace {
         // form's field is focused first, and the tab's focus after it would
         // take it -- which is what closing the palette asks for just before a
         // row of it opens the form. The ask waits for the form to close.
+        //
+        // The phrase field is emptied here rather than where the prompt is
+        // raised, which has no window to do it with, so a new prompt never
+        // opens on the last one's typing.
+        if let Some(input) = self
+            .profile()
+            .filter(|profile| profile.session.phrase_needs_focus)
+            .map(|profile| profile.session.phrase_input.clone())
+        {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
         let form_open = self.form.is_some();
         let front_chip = self.front_chip();
         let take_focus = self.profile_mut().and_then(|profile| {
             if form_open {
                 return None;
+            }
+            // Ahead of the tab, which would otherwise take focus back from the
+            // field on the next frame.
+            if std::mem::take(&mut profile.session.phrase_needs_focus)
+                && profile.session.pending_run.is_some()
+            {
+                profile.session.editor_needs_focus = false;
+                return Some(Focus::Field(profile.session.phrase_input.clone()));
             }
             if !profile.session.editor_needs_focus {
                 return None;
@@ -2015,6 +2034,7 @@ impl Render for Workspace {
 
         match take_focus {
             Some(Focus::Buffer(editor)) => editor.focus_handle(cx).focus(window, cx),
+            Some(Focus::Field(input)) => input.focus_handle(cx).focus(window, cx),
             Some(Focus::Grid(grid)) => grid.focus_handle(cx).focus(window, cx),
             Some(Focus::Structure(grid)) => grid.focus_handle(cx).focus(window, cx),
             Some(Focus::Diagram(handle) | Focus::Users(handle)) => handle.focus(window, cx),

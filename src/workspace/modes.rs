@@ -8,6 +8,12 @@ use super::{
 use crate::session::{PendingRun, Resume};
 use crate::sql::Stop;
 
+/// Whether what was typed into a phrase prompt is the phrase. Surrounding
+/// space is forgiven, since it cannot be seen in the field; nothing else is.
+pub(crate) fn phrase_matches(typed: &str, phrase: &str) -> bool {
+    !phrase.is_empty() && typed.trim() == phrase
+}
+
 impl Workspace {
     /// The only place a connection's mode changes. Single, because a later
     /// caller (the grid's own cache, the titlebar picker) is one more thing
@@ -177,6 +183,9 @@ impl Workspace {
             dont_ask: false,
             commit_cell: false,
             own_run: false,
+            // Nothing to run, so nothing for safe updates to ask about.
+            reviewed: true,
+            phrase: "",
         });
         cx.notify();
         false
@@ -226,6 +235,8 @@ impl Workspace {
             return;
         };
         let stopped = profile.session.pending_run.take();
+        // The phrase field may have held focus, and it is gone with the prompt.
+        profile.session.editor_needs_focus = true;
         // Declining a statement ends the queue it was part of: nothing after
         // a statement the user refused was asked for either. The refused
         // statement never reaches a result, so the queue has to be let go of
@@ -251,16 +262,17 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `sql::gate` for a run of `tab` on `profile`, with
+    /// `Profile::stop` for a run of `tab` on `profile`, with
     /// `Settings::run_unreadable` applied where `session::skips_run_once`
     /// allows it: whether a prompt goes up at all. A prompt already up
-    /// re-derives with the plain gate.
+    /// re-derives with `Profile::stop` alone.
     pub(crate) fn gate_run(
         &self,
         profile: &Profile,
         tab: Tab,
         verdict: &sql::Verdict,
         own_run: bool,
+        reviewed: bool,
     ) -> Option<Stop> {
         // `held` is the profile's own connection's hold. A bound tab runs on
         // the session of its database, whose hold lands on its own and is not
@@ -270,6 +282,7 @@ impl Workspace {
             verdict,
             profile.mode,
             &profile.confirmed,
+            profile.safe_updates && !reviewed,
             crate::session::skips_run_once(
                 self.settings.run_unreadable,
                 own_run,
@@ -280,23 +293,41 @@ impl Workspace {
     }
 
     pub(crate) fn approve_pending_run(&mut self, cx: &mut Context<Self>) {
+        let Some(profile) = self.profile() else {
+            return;
+        };
+        let Some(pending) = &profile.session.pending_run else {
+            return;
+        };
+        // Checked before the prompt is taken, so a wrong phrase leaves it up
+        // to be typed again. Enter in the field lands here as well as Run.
+        if let Some(Stop::TypePhrase(_)) = profile.stop(&pending.verdict, pending.reviewed)
+            && !phrase_matches(
+                profile.session.phrase_input.read(cx).value().as_ref(),
+                pending.phrase,
+            )
+        {
+            return;
+        }
         let Some(PendingRun {
             resume,
             verdict,
             dont_ask,
             commit_cell,
             own_run,
+            reviewed,
+            phrase: _,
         }) = self
             .profile_mut()
             .and_then(|profile| profile.session.pending_run.take())
         else {
             return;
         };
-        // The plain gate, as the prompt is drawn with (`render_pending_run`).
-        let Some(stop) = self
-            .profile()
-            .and_then(|profile| sql::gate(&verdict, profile.mode, &profile.confirmed))
-        else {
+        // `Profile::stop`, as the prompt is drawn with (`render_pending_run`).
+        let Some(stop) = self.profile_mut().and_then(|profile| {
+            profile.session.editor_needs_focus = true;
+            profile.stop(&verdict, reviewed)
+        }) else {
             return;
         };
 
@@ -357,6 +388,7 @@ impl Workspace {
                 }
                 self.run_resume(resume, cx);
             }
+            Stop::ConfirmWrite | Stop::TypePhrase(_) => self.run_resume(resume, cx),
         }
     }
 
@@ -373,5 +405,21 @@ impl Workspace {
             None,
             cx,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::phrase_matches;
+
+    #[test]
+    fn only_the_phrase_itself_confirms() {
+        assert!(phrase_matches("quiet-meadow", "quiet-meadow"));
+        assert!(phrase_matches("  quiet-meadow\n", "quiet-meadow"));
+        assert!(!phrase_matches("Quiet-Meadow", "quiet-meadow"));
+        assert!(!phrase_matches("quiet meadow", "quiet-meadow"));
+        assert!(!phrase_matches("", "quiet-meadow"));
+        // A prompt with no phrase is never confirmed by typing nothing.
+        assert!(!phrase_matches("", ""));
     }
 }

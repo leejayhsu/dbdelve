@@ -6144,6 +6144,12 @@ pub(crate) enum Stop {
     /// dbdelve could not read it. Runs once on confirmation and changes nothing,
     /// unless the user has opted to run these unasked (`gate_own_run`).
     RunOnce,
+    /// Safe updates is on and this writes. Asked every time: there is no
+    /// "don't ask again" to tick, since asking every time is the setting.
+    ConfirmWrite,
+    /// Safe updates is on and this destroys something. Runs only once the
+    /// confirmation phrase is typed, whatever the connection has silenced.
+    TypePhrase(Destructive),
 }
 
 /// Whether the mode stops this statement. `None` means run it.
@@ -6178,17 +6184,44 @@ pub(crate) fn gate(verdict: &Verdict, mode: Mode, confirmed: &[Destructive]) -> 
         .map(Stop::Confirm)
 }
 
-/// `gate` for a statement the user ran, with `run_unreadable`, their app-wide
+/// `guard` for a statement the user ran, with `run_unreadable`, their app-wide
 /// opt-in, letting what dbdelve cannot parse through unasked. Only `RunOnce`
 /// gives way: an unreadable `Upgrade` is the mode check where nothing on the
-/// server holds Read-only, and Read-only has to keep meaning it.
+/// server holds Read-only, and Read-only has to keep meaning it. Safe updates
+/// only ever adds a question, so under it the opt-in has no say.
 pub(crate) fn gate_own_run(
     verdict: &Verdict,
     mode: Mode,
     confirmed: &[Destructive],
+    safe_updates: bool,
     run_unreadable: bool,
 ) -> Option<Stop> {
-    gate(verdict, mode, confirmed).filter(|stop| !(run_unreadable && *stop == Stop::RunOnce))
+    let run_unreadable = run_unreadable && !safe_updates;
+    guard(verdict, mode, confirmed, safe_updates)
+        .filter(|stop| !(run_unreadable && *stop == Stop::RunOnce))
+}
+
+/// `gate`, plus what a connection with safe updates on asks on top of it.
+///
+/// Safe updates only ever adds a question. Every stop `gate` raises is still
+/// raised, a mode shortfall first; past that, a write that `gate` would run is
+/// asked about, and a destructive kind asks for the typed phrase rather than a
+/// click. The silenced list is ignored, because a tick from before safe updates
+/// was turned on is not an answer to the stricter question.
+pub(crate) fn guard(
+    verdict: &Verdict,
+    mode: Mode,
+    confirmed: &[Destructive],
+    safe_updates: bool,
+) -> Option<Stop> {
+    if !safe_updates {
+        return gate(verdict, mode, confirmed);
+    }
+    match gate(verdict, mode, &[]) {
+        Some(Stop::Confirm(kind)) => Some(Stop::TypePhrase(kind)),
+        None if verdict.mode > Mode::ReadOnly => Some(Stop::ConfirmWrite),
+        stop => stop,
+    }
 }
 
 /// The statements of a profile's startup script, judged as the statements of
@@ -6245,6 +6278,10 @@ pub(crate) fn startup_statements(
                     "DBDelve could not read one of its statements.".into(),
                 ));
             }
+            // Only `guard` raises these, and a startup script is the
+            // connection's own, set in the form, not a statement run from a
+            // buffer for safe updates to ask about.
+            Some(Stop::ConfirmWrite | Stop::TypePhrase(_)) => {}
         }
     }
     if leaves(engine, script).transaction == Some(true) || transaction_uncertain(engine, script) {
@@ -12229,6 +12266,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn safe_updates_asks_about_every_write_and_wants_a_phrase_for_destruction() {
+        let read = classify(Engine::Postgres, "SELECT * FROM t");
+        let write = classify(Engine::Postgres, "UPDATE t SET a = 1 WHERE id = 1");
+        let delete_all = classify(Engine::Postgres, "DELETE FROM t");
+
+        assert_eq!(guard(&read, Mode::Full, &[], true), None);
+        assert_eq!(
+            guard(&write, Mode::ReadWrite, &[], true),
+            Some(Stop::ConfirmWrite)
+        );
+        assert_eq!(guard(&write, Mode::ReadWrite, &[], false), None);
+        // The mode is still asked about first, and nothing else alongside it.
+        assert_eq!(
+            guard(&delete_all, Mode::ReadWrite, &[], true),
+            Some(Stop::Upgrade(Mode::Full))
+        );
+        assert_eq!(
+            guard(&delete_all, Mode::Full, &[], true),
+            Some(Stop::TypePhrase(Destructive::UnfilteredDelete))
+        );
+        // A kind silenced before safe updates was turned on still asks.
+        assert_eq!(
+            guard(
+                &delete_all,
+                Mode::Full,
+                &[Destructive::UnfilteredDelete],
+                true
+            ),
+            Some(Stop::TypePhrase(Destructive::UnfilteredDelete))
+        );
+        assert_eq!(
+            guard(&classify(Engine::Postgres, "selec"), Mode::Full, &[], true),
+            Some(Stop::RunOnce)
+        );
+    }
+
     /// One silenced kind must not mask another. With DROP silenced,
     /// `DROP TABLE a; TRUNCATE TABLE b` used to gate to None and run both --
     /// and the TRUNCATE had never been confirmed on that connection.
@@ -12287,22 +12361,35 @@ mod tests {
         let held = classify(Engine::Postgres, "SELCT 1");
         let unheld = classify(Engine::Sqlite, "PRAGMA table_info(t)");
         for mode in Mode::ALL {
-            assert_eq!(gate_own_run(&held, mode, &[], true), None, "{mode:?}");
             assert_eq!(
-                gate_own_run(&held, mode, &[], false),
+                gate_own_run(&held, mode, &[], false, true),
+                None,
+                "{mode:?}"
+            );
+            assert_eq!(
+                gate_own_run(&held, mode, &[], false, false),
                 gate(&held, mode, &[])
             );
         }
         assert_eq!(
-            gate_own_run(&unheld, Mode::ReadOnly, &[], true),
+            gate_own_run(&unheld, Mode::ReadOnly, &[], false, true),
             Some(Stop::Upgrade(Mode::ReadWrite))
         );
-        assert_eq!(gate_own_run(&unheld, Mode::ReadWrite, &[], true), None);
+        assert_eq!(
+            gate_own_run(&unheld, Mode::ReadWrite, &[], false, true),
+            None
+        );
+        // Safe updates only ever adds a question, so the opt-in has no say.
+        assert_eq!(
+            gate_own_run(&unheld, Mode::ReadWrite, &[], true, true),
+            Some(Stop::RunOnce)
+        );
         assert_eq!(
             gate_own_run(
                 &classify(Engine::Postgres, "DROP TABLE t"),
                 Mode::Full,
                 &[],
+                false,
                 true
             ),
             Some(Stop::Confirm(Destructive::Drop))
