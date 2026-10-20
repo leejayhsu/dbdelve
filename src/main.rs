@@ -73,12 +73,13 @@ use actions::{
     OpenReference, OpenSettings, OpenSqlFiles, PreviousEdit, PreviousPage, PreviousProfile,
     PreviousResult, PreviousTab, Quit, RefreshConnection, RefreshRelation, RefuseEdit,
     RemoveFilter, RequestWriteMode, ResetConfirmations, ResetEditorZoom, RollbackTransaction,
-    RunQuery, SaveQuery, SaveQueryAs, SearchEverything, SelectDatabase, SelectTheme, SetDefault,
-    SetDefaultRowLimit, SetEmpty, SetFilterColumn, SetFilterOperator, SetFilterRaw, SetMode,
-    SetNull, SetQueryLimit, SetRowLimit, ShowAllColumns, ShowEditor, ShowMessages, ShowReferences,
-    SortActiveColumn, SortColumn, SubmitConnection, SwitchConnection, ToggleAutoCommit,
-    ToggleComment, ToggleFilterJoin, ToggleNextJoin, TogglePinColumn, ToggleResults, ToggleRowEdit,
-    ToggleRowPanel, ToggleSidebar, ToggleStructure, ZoomEditorIn, ZoomEditorOut,
+    RunQuery, SaveQuery, SaveQueryAs, SearchEverything, SelectDatabase, SelectTheme, SetCellValue,
+    SetDefault, SetDefaultRowLimit, SetEmpty, SetFilterColumn, SetFilterOperator, SetFilterRaw,
+    SetMode, SetNull, SetQueryLimit, SetRowLimit, ShowAllColumns, ShowEditor, ShowMessages,
+    ShowReferences, SortActiveColumn, SortColumn, SubmitConnection, SwitchConnection,
+    ToggleAutoCommit, ToggleComment, ToggleFilterJoin, ToggleNextJoin, TogglePinColumn,
+    ToggleResults, ToggleRowEdit, ToggleRowPanel, ToggleSidebar, ToggleStructure, ZoomEditorIn,
+    ZoomEditorOut,
 };
 use completion::SchemaCompletions;
 use connection_form::{ConnectionForm, default_profile_name};

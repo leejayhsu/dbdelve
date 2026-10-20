@@ -27076,6 +27076,7 @@ fn birds_named_by_every_column() -> crate::result_grid::ResultGrid {
                 keys: vec![0, 1],
                 row_match: RowMatch::EveryColumn { fixed: Vec::new() },
                 update: UpdateSpelling::Update,
+                choices: Vec::new(),
             }),
             ..QueryResult::default()
         },

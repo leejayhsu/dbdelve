@@ -4247,6 +4247,13 @@ pub struct EditTarget {
     /// How an update of a row is written.
     #[serde(default)]
     pub update: UpdateSpelling,
+    /// The only values each result column's type admits, positionally and in
+    /// the order the type declares them: a Postgres enum's labels. Empty, or
+    /// shorter than `columns`, where a type admits whatever it parses. An
+    /// offer for the cell editor and never a check: the server is what
+    /// refuses a value outside them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Vec<String>>,
 }
 
 /// How a row is named when it is written back.
