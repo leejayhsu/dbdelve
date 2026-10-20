@@ -1406,6 +1406,7 @@ impl Workspace {
             Focus::Buffer(editor) | Focus::Json(editor) => {
                 editor.focus_handle(cx).focus(window, cx)
             }
+            Focus::Field(input) => input.focus_handle(cx).focus(window, cx),
             Focus::Window => return,
         }
         // A hand-back asked for earlier would take the keyboard straight back.
