@@ -268,6 +268,7 @@ impl Table {
             keys: (0..columns.len()).collect(),
             row_match: RowMatch::EveryColumn { fixed },
             update: self.update,
+            choices: Vec::new(),
         };
         (Some(target), None)
     }
