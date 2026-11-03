@@ -1488,8 +1488,26 @@ impl Workspace {
         // itself. A field inside the dialog in front keeps it, but not one in
         // a dialog another has just gone up over, or come down off with the
         // focused button in it.
+        // The safe-updates prompt is answered by typing, so its field takes
+        // the keyboard rather than the ring; `enter` there runs it, through
+        // the same check as Run.
+        let phrase = self
+            .profile()
+            .filter(|_| front == Some("pending-run"))
+            .filter(|profile| {
+                profile.session.pending_run.as_ref().is_some_and(|pending| {
+                    matches!(
+                        profile.stop(&pending.verdict, pending.reviewed),
+                        Some(Stop::TypePhrase(_))
+                    )
+                })
+            })
+            .map(|profile| profile.session.phrase_input.clone());
         if self.palette.is_none() && (raised || !self.dialog_focus.contains_focused(window, cx)) {
-            self.dialog_focus.focus(window, cx);
+            match phrase {
+                Some(input) if raised => input.focus_handle(cx).focus(window, cx),
+                _ => self.dialog_focus.focus(window, cx),
+            }
         }
         Some(
             div()

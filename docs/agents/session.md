@@ -424,7 +424,10 @@ The shape a change to the main pane has to fit (`session.rs`, with the
   ticks it; on the unreadable prompt it is the app-wide opt-in, set only when
   Run once is pressed with it ticked) or the import question's project (`enter` lists the projects in
   the palette). `space` never presses a button: a space typed on as a prompt
-  takes the keyboard would otherwise press Run. Import Rows has fields and
+  takes the keyboard would otherwise press Run. The safe-updates prompt is
+  answered by typing, so its phrase field takes the keyboard when it opens
+  instead of the ring, and `enter` there goes through the same check as Run.
+  Import Rows has fields and
   lists of its own, so it has no ring: Tab moves real focus through it,
   kept inside the dialog and passing over the preview grid and the SQL,
   which bind `tab` themselves and would never let it out, and `enter`
